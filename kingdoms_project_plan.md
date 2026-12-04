@@ -28,3 +28,19 @@ Python submits the eligible kingdoms' requests concurrently using a frozen trans
 ## Later
 
 After playing with the conversation, decide whether to compare it with no trade, a simple trading rule, or a centralized allocator. The original research ideas include comparing paired scenarios and tracking welfare, the least prosperous kingdom, and the cost of inference.
+
+
+# Personal todos
+- add emojis for resources
+- add random events (resource shortages) that all agents are privy to (see if they will help out someone in crisis)
+- add a curve for how much weight agents give a certain supply (they would trade more if iron was at a dangerous level)
+    - maybe different kingdoms can have different wants, like we introduce multiple scoring systems and see what happens if we give the agents a kingdom personality. (dwarfs for ex.)
+- add an incentive to be greedy (you get over 100% prosperity if you have over a certain amount in 1 or 3 resources idk)
+    - just to see if selfishness coudl come up
+
+Harder ones
+- infrustructure investment (more gamey, increased resource production)
+- third party bandit faction that's not quite like kingdom, more like a predictable event that is a continuous threat, kingdoms could maybe invest in raids (resource cost) in order to stop it for a few turns or smth (maybe smth more interesting)
+- good will, trust system, gifts, stealing
+- advanced events (in 2 turns, food production will decrease 70% for 4 turns)
+- promises instead of straight trading (goodwill, store promises)

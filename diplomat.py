@@ -96,6 +96,7 @@ def speak(name, partners, phase, private_notes, transcript, pending):
     
     
     request = Request(URL, data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"})
+    
     try:
         with urlopen(request, timeout=120) as response:
             answer = json.loads(json.load(response)["message"]["content"])

@@ -37,27 +37,57 @@ class Offer:
 
 
 def make_offer(board, turn, sender, recipient, action, stocks, status):
-    
+    """Record feasible terms. An invalid proposal leaves the board untouched."""
     give, want = action.get("give"), action.get("want")
-    
     amount, price = action.get("give_amount"), action.get("want_amount")
-    
-    
-    if recipient not in KINGDOMS or recipient == sender:
-        raise ValueError("choose another kingdom")
-    if give not in RESOURCES or want not in RESOURCES or give == want:
-        raise ValueError("choose two different resources")
+    if not isinstance(recipient, str) or recipient == sender or recipient not in stocks:
+        return None
+    if give == want or give not in RESOURCES or want not in RESOURCES:
+        return None
     if type(amount) is not int or type(price) is not int or min(amount, price) < 1:
-        raise ValueError("quantities must be positive whole numbers")
-    if stocks[sender][give] < amount:
-        raise ValueError("offer cannot be funded")
-    
-    
+        return None
+    if amount > stocks[sender][give]:
+        return None
+
     key = f"T{turn}-{len(board) + 1}"
     board[key] = Offer(key, sender, recipient, give, amount, want, price, status)
     return board[key]
 
 
+def apply_action(board, turn, phase, waiting, name, action, stocks):
+    """Update the board for one action and return its public transcript line."""
+    if not isinstance(action, dict):
+        return f"{name}'s action was unreadable."
+
+    if phase == "Opening":
+        offer = make_offer(board, turn, name, action.get("to"), action, stocks, "open")
+        return offer.describe() if offer else f"{name}'s opening offer had invalid or unaffordable terms."
+
+    # Multiple decisions can reference one ID. Only its first valid answer takes effect.
+    offer_id = action.get("offer")
+    original = board.get(offer_id) if isinstance(offer_id, str) else None
+    if not original or original.recipient != name or original.status != waiting:
+        return f"{name} cannot answer that offer."
+
+    choice = action.get("choice")
+    if choice == "decline":
+        original.status = "declined"
+        return f"{name} declines {offer_id}."
+    if choice == "accept":
+        if stocks[name][original.want] < original.want_amount:
+            return f"{name} cannot afford to accept {offer_id}."
+        original.status = "agreed"
+        return f"{name} accepts {offer_id}."
+    if choice == "counter" and phase == "Counteroffers":
+        counter = make_offer(board, turn, name, original.sender, action, stocks, "counter")
+        if counter:
+            original.status = "replaced"
+            return f"Counter to {offer_id}. {counter.describe()}"
+        return f"{name}'s counter had invalid or unaffordable terms."
+    return f"{name}'s decision is unavailable in this phase."
+
+
+# main running function
 def counsel(turn, turns, stocks, production, needs, memories, rng):
     board = {}
     transcript = []
@@ -66,11 +96,14 @@ def counsel(turn, turns, stocks, production, needs, memories, rng):
         transcript.append(line)
         print("  " + line, flush=True)
 
+    # 3 phases
     for phase in ("Opening", "Counteroffers", "Final answers"):
         print(f"\n{phase} (simultaneous)", flush=True)
         waiting = "counter" if phase == "Final answers" else "open"
         snapshot = tuple(transcript)
         requests = {}
+        
+        # concurrency
         with ThreadPoolExecutor(max_workers=len(KINGDOMS)) as pool:
             for name in KINGDOMS:
                 pending = {
@@ -84,44 +117,25 @@ def counsel(turn, turns, stocks, production, needs, memories, rng):
                          "your_production": production[name], "your_needs": needs[name],
                          "your_memory": list(memories[name])}
                 partners = [other for other in KINGDOMS if other != name]
-                requests[name] = pool.submit(speak, name, partners, phase, notes, snapshot, pending)
+                requests[name] = pool.submit(speak, name, partners, phase, notes, snapshot, pending) # LLM REQUEST
+                
             # Submit the whole phase before waiting. No response enters another speaker's prompt.
             replies = {name: request.result() for name, request in requests.items()}
+            
         transcript.append(f"[{phase} - simultaneous statements]")
 
         if not replies:
             announce("No counteroffers await a final answer.")
+        
+        # applies the actions and announces them
         for name, reply in replies.items():
             if "error" in reply:
                 announce(f"{name}'s reply could not be read ({reply['error']}).")
             for remark in reply["remarks"]:
                 announce(f'{name} to {remark["to"]}: {remark["message"]}')
             for action in reply["actions"]:
-                try:
-                    if not isinstance(action, dict):
-                        raise ValueError("unreadable action")
-                    if phase == "Opening":
-                        offer = make_offer(board, turn, name, action.get("to"), action, stocks, "open")
-                        announce(offer.describe())
-                        continue
-                    original = board.get(action.get("offer"))
-                    if not original or original.recipient != name or original.status != waiting:
-                        raise ValueError("offer is unavailable to this speaker")
-                    choice = action.get("choice")
-                    if choice == "counter" and phase == "Counteroffers":
-                        # The recipient becomes the proposer of a new deal. The old terms expire.
-                        new = make_offer(board, turn, name, original.sender, action, stocks, "counter")
-                        original.status = "replaced"
-                        announce(f"Counter to {original.id}. {new.describe()}")
-                    elif choice in ("accept", "decline"):
-                        if choice == "accept" and stocks[name][original.want] < original.want_amount:
-                            raise ValueError("acceptance cannot be funded")
-                        original.status = "agreed" if choice == "accept" else "declined"
-                        announce(f"{name} {choice}s {original.id}.")
-                    else:
-                        raise ValueError("invalid decision for this phase")
-                except (ValueError, TypeError) as error:
-                    announce(f"{name}'s action was skipped ({error}).")
+                announce(apply_action(board, turn, phase, waiting, name, action, stocks))
+
         if phase != "Opening":
             for offer in board.values():
                 if offer.status == waiting:
@@ -146,19 +160,29 @@ def counsel(turn, turns, stocks, production, needs, memories, rng):
 
 def run(turns):
     production, needs, stocks = {}, {}, {}
+    
     for name, (output, demand, initial) in KINGDOMS.items():
         production[name] = dict(zip(RESOURCES, output))
         needs[name] = dict(zip(RESOURCES, demand))
         stocks[name] = dict(zip(RESOURCES, initial))
+        
+    
     memories = {name: deque(maxlen=2) for name in KINGDOMS}
     scores = {name: [] for name in KINGDOMS}
     rng = Random(42)
+    
     for turn in range(1, turns + 1):
+        # PRODUCE
         print(f"\n=== Council {turn} of {turns} ===", flush=True)
         for name, stock in stocks.items():
             for resource in RESOURCES:
                 stock[resource] += production[name][resource]
+                
+                
+        # COUNSEL AND NEGOCIATE
         transcript = counsel(turn, turns, stocks, production, needs, memories, rng)
+        
+        # CALCULATE PROSPERITY
         print("\nAfter consumption")
         for name, stock in stocks.items():
             # Fulfilling half the iron need counts the same as fulfilling half the food need.
@@ -185,6 +209,6 @@ if __name__ == "__main__":
     if args.turns < 1:
         parser.error("--turns must be positive")
     try:
-        run(args.turns)
+        run(args.turns) # enter
     except RuntimeError as error:
         parser.exit(1, f"{error}\n")
