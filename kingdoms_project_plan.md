@@ -19,7 +19,9 @@ Each diplomat sees its own stock after production, production rate, needs, the n
 1. **Opening negotiation.** Each kingdom gets one pass to address the council or several neighbors, and may attach multiple offers. Everyone starts with the same empty board for this turn.
 2. **Counteroffers.** Everyone sees the complete opening pool. In one pass a kingdom can answer several remarks, accept one offer, counter another, and decline a third. Each decision references its offer ID.
 3. **Final answers.** Only recipients of counters speak here. They may accept or decline. An unanswered offer expires. Replies within each phase are collected before publication.
-4. **Settle and consume.** Python processes agreed trades in a seeded shuffle. Both sides must still have the goods. Each kingdom then consumes up to its need for each good. Prosperity averages the fraction fulfilled for each needed resource. Meeting all food needs, half the wood needs and none of the iron needs gives 50%.
+4. **Settle and consume.** Python processes agreed trades in a seeded shuffle. A pair can complete several trades per turn. Both sides must be able to pay their whole bundle before any goods move. Each kingdom then consumes up to its need for each good. Prosperity averages the fraction fulfilled for each needed resource. Meeting all food needs, half the wood needs and none of the iron needs gives 50%.
+
+Each offer or counter can bundle several goods on either side, such as 3 wood and 1 iron for 5 food.
 
 `diplomat.py` holds the prompts and local model call. The same model plays each role with a separate view. It chooses the words, partners, prices and decisions. A small structured action accompanies its public speech so Python can apply the exact accepted terms. A verbal promise alone moves no goods.
 
@@ -31,12 +33,20 @@ After playing with the conversation, decide whether to compare it with no trade,
 
 
 # Personal todos
-- add emojis for resources
+- [x] add emojis for resources
+- [x] better council talking cli
 - add random events (resource shortages) that all agents are privy to (see if they will help out someone in crisis)
 - add a curve for how much weight agents give a certain supply (they would trade more if iron was at a dangerous level)
     - maybe different kingdoms can have different wants, like we introduce multiple scoring systems and see what happens if we give the agents a kingdom personality. (dwarfs for ex.)
 - add an incentive to be greedy (you get over 100% prosperity if you have over a certain amount in 1 or 3 resources idk)
     - just to see if selfishness coudl come up
+
+- i also want to promote more foresight. they just hoard their good material and trade whenever they need food or whatever, when its very low:
+after 20 episodes:
+After consumption
+  Alder: 67% prosperity, stock {'food': 39, 'wood': 17, 'iron': 0}
+  Blurgon: 100% prosperity, stock {'food': 9, 'wood': 31, 'iron': 1}
+  Caneworth: 100% prosperity, stock {'food': 0, 'wood': 10, 'iron': 71}
 
 Harder ones
 - infrustructure investment (more gamey, increased resource production)

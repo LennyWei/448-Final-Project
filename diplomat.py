@@ -8,6 +8,10 @@ from urllib.request import Request, urlopen
 MODEL = "LiquidAI/lfm2.5-1.2b-instruct"
 URL = "http://127.0.0.1:11434/api/chat"
 RESOURCES = ("food", "wood", "iron")
+OLLAMA_METRIC_FIELDS = (
+    "prompt_eval_count", "eval_count", "total_duration", "load_duration",
+    "prompt_eval_duration", "eval_duration",
+)
 
 
 def record(fields):
@@ -97,19 +101,30 @@ def speak(name, partners, phase, private_notes, transcript, pending):
     
     request = Request(URL, data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"})
     
+    metrics = {}
     try:
         with urlopen(request, timeout=120) as response:
-            answer = json.loads(json.load(response)["message"]["content"])
+            result = json.load(response)
+        if not isinstance(result, dict):
+            raise ValueError("expected an Ollama response object")
+
+        # Even an unreadable diplomat reply used tokens and took time to generate.
+        metrics = {key: value for key, value in result.items()
+                   if key in OLLAMA_METRIC_FIELDS and type(value) is int and value >= 0}
+        if isinstance(result.get("done_reason"), str):
+            metrics["done_reason"] = result["done_reason"]
+
+        answer = json.loads(result["message"]["content"])
         if not isinstance(answer, dict) or not isinstance(answer.get("remarks"), list) or not isinstance(answer.get("actions"), list):
             raise ValueError("expected lists of remarks and actions")
         for remark in answer["remarks"]:
             if (not isinstance(remark, dict) or remark.get("to") not in ["Council", *partners]
                     or not isinstance(remark.get("message"), str)):
                 raise ValueError("unreadable addressed remark")
-        return answer
     except HTTPError as error:
         raise RuntimeError(f"Ollama returned {error.code}: {error.read(500).decode(errors='replace')}") from error
     except (URLError, OSError) as error:
         raise RuntimeError(f"Could not reach Ollama at {URL}: {error}") from error
     except (ValueError, TypeError, KeyError) as error:
-        return {"remarks": [], "actions": [], "error": str(error)}
+        answer = {"remarks": [], "actions": [], "error": str(error)}
+    return {**answer, "ollama_metrics": metrics}
